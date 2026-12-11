@@ -1,31 +1,31 @@
 caltech101:
   task: single_label
-  root_path: /data/tomburgert/data/datasets
+  root_path: /tmp/datasets
   num_classes: 101
   num_channels: 3
 flowers102:
   task: single_label
-  root_path: /data/tomburgert/data/datasets
+  root_path: /tmp/datasets
   num_classes: 102
   num_channels: 3
 food101:
   task: single_label
-  root_path: /data/tomburgert/data/datasets
+  root_path: /tmp/datasets
   num_classes: 101
   num_channels: 3
 oxfordiiitpet:
   task: single_label
-  root_path: /data/tomburgert/data/datasets
+  root_path: /tmp/datasets
   num_classes: 37
   num_channels: 3
 stanfordcars:
   task: single_label
-  root_path: /data/tomburgert/data/datasets
+  root_path: /tmp/datasets
   num_classes: 196
   num_channels: 3
 stl10:
   task: single_label
-  root_path: /data/tomburgert/data/datasets
+  root_path: /tmp/datasets
   num_classes: 10
   num_channels: 3
 imagenet:

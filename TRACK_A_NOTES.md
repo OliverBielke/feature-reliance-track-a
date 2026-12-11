@@ -15,6 +15,8 @@
 ## Deviations from the original code
 | Date | File | Change | Why |
 |------|------|--------|-----|
+| 2026-12-11 | conf/datasets.yaml | root_path of the 6 natural-image datasets → /tmp/datasets | Hardcoded to the authors' server; Kaggle path |
+| 2026-12-11 | reliance_protocol.py:26 | params.cuda_no 5 → 0 | Hardcoded GPU index; Kaggle has GPU 0 |
 
 ## Runs
 | Date | Dataset | Model | Command | Result / notes |
