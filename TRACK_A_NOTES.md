@@ -6,8 +6,11 @@
 - Tag in this fork: `original-release`
 
 ## Environment
-- Machine/GPU:
-- Python / torch / torchvision / CUDA:
+- Machine/GPU: Kaggle notebook, Tesla T4 (accelerator "GPU T4 x2"; the authors' code only uses one GPU)
+- Python / torch / torchvision / CUDA: 3.11.18 / 2.4.0+cu121 / 0.19.0+cu121 / CUDA 12.1 wheels
+- Kaggle's default Python is 3.13, too new for the pinned versions (no torch 2.4.0 wheel, pandas 2.2.2 fails to build), so the authors' requirements are installed in a separate Python 3.11 venv made with uv
+- Exact package versions: `env_track_a.txt` (via `uv pip freeze`)
+- Date set up: 2026-12-11
 
 ## Deviations from the original code
 | Date | File | Change | Why |
