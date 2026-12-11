@@ -19,6 +19,14 @@
 | 2026-12-11 | reliance_protocol.py:26 | params.cuda_no 5 → 0 | Hardcoded GPU index; Kaggle has GPU 0 |
 | 2026-12-11 | config.py, training.py | New option `model.init_weights` (default `authors` = original behaviour). With `torchvision_v1`, fine-tuning starts from torchvision ResNet50 `IMAGENET1K_V1` instead of the authors' own ImageNet-from-scratch checkpoint; loading fails loudly unless only `fc` is missing | Authors' ImageNet checkpoint is not published. Paper (Table 12) trained it from scratch with RRC+flip only; torchvision V1 uses a similar simple recipe, unlike timm's default `resnet50.a1_in1k` (ResNet Strikes Back A1, heavy augmentation). Affects every CV fine-tuning run and the ImageNet curve |
 
+## Observations: authors' code vs paper (not changed, Track A runs the code as-is)
+| File | Observation | Possible effect |
+|------|-------------|-----------------|
+| base.py `optimizer_step` | `lr_scheduler.step()` is called after every optimizer step (batch), not every epoch, so `CosineAnnealingWarmRestarts(T_0=10)` restarts every 10 *batches*. Paper (App. K.2) states T0 = 10 *epochs* | LR schedule during training/fine-tuning differs from the paper's description |
+| transform.py `get_transform` | `if 'resize':` is always true, so a `Resize(224)` is appended after every transform in the list | Mostly a no-op at 224×224, but an extra resize after e.g. RRC |
+| data/computer_vision/flowers.py | `Flowers102(...)` is created without `download=True`, despite the README saying the CV datasets download automatically | Must pre-download the data |
+| training.py | Fine-tuning starts from the authors' own, unpublished ImageNet checkpoint; the paper only says "IN-1k" weights | Published code cannot reproduce the CV results without that checkpoint (see deviations) |
+
 ## Runs
 | Date | Dataset | Model | Command | Result / notes |
 |------|---------|-------|---------|----------------|
