@@ -50,6 +50,9 @@ class Network:
     pretrained: bool = False
     pretrained_version: int = 0
     timm_pretrained: bool = False
+    # TRACK A: 'authors' = original behaviour (authors' unpublished ImageNet ckpt);
+    # 'torchvision_v1' = torchvision ResNet50 IMAGENET1K_V1 weights
+    init_weights: str = 'authors'
 
 
 @dataclass

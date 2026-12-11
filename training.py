@@ -87,7 +87,21 @@ def main(cfg):
     if cfg.model.pretrained:
         log_flag = 'pretrained'
 
-        if not cfg.model.timm_pretrained:
+        if not cfg.model.timm_pretrained and cfg.model.init_weights == 'torchvision_v1':
+            # TRACK A DEVIATION: the authors' ImageNet-from-scratch checkpoint is not published,
+            # so initialise from torchvision's ResNet50 IMAGENET1K_V1 weights (simple RRC+flip recipe).
+            import torchvision
+            assert cfg.model.name == 'resnet50', "init_weights=torchvision_v1 is only implemented for resnet50"
+            tv_state = torchvision.models.resnet50(
+                weights=torchvision.models.ResNet50_Weights.IMAGENET1K_V1).state_dict()
+            tv_state = {k: v for k, v in tv_state.items() if not k.startswith('fc.')}
+            result = model.model.load_state_dict(tv_state, strict=False)
+            # strict=False would silently skip mismatching names: require that ONLY the new fc head is missing
+            if result.unexpected_keys or set(result.missing_keys) != {'fc.weight', 'fc.bias'}:
+                raise RuntimeError('torchvision weight loading mismatch: missing={}, unexpected={}'.format(
+                    result.missing_keys, result.unexpected_keys))
+            print('Initialised resnet50 from torchvision IMAGENET1K_V1 ({} tensors loaded, fc re-initialised)'.format(len(tv_state)))
+        elif not cfg.model.timm_pretrained:
             imagenet_path_suffix = 'computer_vision/imagenet/{}/from_scratch/version_0/checkpoints/best_model.ckpt'.format(cfg.model.name)
             imagenet_path_full = os.path.join('/data/tomburgert/data/logs_feature_bias', imagenet_path_suffix)
 
