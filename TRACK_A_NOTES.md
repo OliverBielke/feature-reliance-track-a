@@ -30,3 +30,4 @@
 ## Runs
 | Date | Dataset | Model | Command | Result / notes |
 |------|---------|-------|---------|----------------|
+| 2026-12-13 | flowers102 | resnet50 (init: torchvision IMAGENET1K_V1) | `kaggle/track_a_train.ipynb`, Kaggle version 2, 100 epochs, Table 12 fine-tuning settings, track-a commit 683d3fe | Best val_accmac 0.9294 at epoch 99 (last epoch; val loss still decreasing), final train_accmac 0.999. Files: `results/flowers102_resnet50_v2/`; checkpoint in `../track_a_runs/flowers102_resnet50_v2/` |

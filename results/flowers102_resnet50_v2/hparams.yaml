@@ -1,0 +1,55 @@
+cfg:
+  params:
+    seed: 1
+    cuda_no: '0'
+    max_epochs: 100
+    num_workers: 4
+    batch_size: 64
+    dataset: flowers102
+    pin_memory: true
+    protocol_name: simple_test
+    slurm_bypass: true
+  dataset:
+    domain: computer_vision
+    task: single_label
+    root_path: /tmp/datasets
+    num_classes: 102
+    num_channels: 3
+  model:
+    name: resnet50
+    pretrained: true
+    pretrained_version: 0
+    timm_pretrained: false
+    init_weights: torchvision_v1
+  dataaug:
+    train_augmentations: randomresizedcrop_horizontalflip
+    test_augmentations: resize
+    p: 1.0
+    p_list: null
+    resize_size: 224
+    grid_size: 3
+    gray_alpha: 1.0
+    bilateral_d: 5
+    sigma_color: 75
+    sigma_space: 75
+    nlmeans_h: 5
+    template_window_size: 7
+    search_window_size: 21
+    gaussian_k: 11
+    gaussian_sigma: 1.0
+  optimizer:
+    optimizer_name: adam_w
+    scheduler_name: cos_anneal_warm_restart
+    lr: 1.0e-05
+    momentum: 0.9
+    steps: 4
+    weight_decay: 0.001
+    t_0: 10
+    t_mult: 1
+    eta_min: 1.0e-06
+  logging:
+    exp_dir: /kaggle/working/logs
+    ckpt_path: null
+    save_checkpoint: true
+    classwise_eval: false
+    track_test_probs: false

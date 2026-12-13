@@ -25,3 +25,6 @@ Thumbs.db
 
 # Ignore other
 ._*
+
+# Track A: model checkpoints are too large for GitHub (kept in ../track_a_runs)
+*.ckpt
