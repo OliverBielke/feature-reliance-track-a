@@ -18,6 +18,7 @@
 | 2026-12-11 | conf/datasets.yaml | root_path of the 6 natural-image datasets → /tmp/datasets | Hardcoded to the authors' server; Kaggle path |
 | 2026-12-11 | reliance_protocol.py:26 | params.cuda_no 5 → 0 | Hardcoded GPU index; Kaggle has GPU 0 |
 | 2026-12-11 | config.py, training.py | New option `model.init_weights` (default `authors` = original behaviour). With `torchvision_v1`, fine-tuning starts from torchvision ResNet50 `IMAGENET1K_V1` instead of the authors' own ImageNet-from-scratch checkpoint; loading fails loudly unless only `fc` is missing | Authors' ImageNet checkpoint is not published. Paper (Table 12) trained it from scratch with RRC+flip only; torchvision V1 uses a similar simple recipe, unlike timm's default `resnet50.a1_in1k` (ResNet Strikes Back A1, heavy augmentation). Affects every CV fine-tuning run and the ImageNet curve |
+| 2026-12-13 | reliance_protocol.py | New `--extra` (Hydra overrides appended to every `test.py` call) and `--seeds` (default `[1]` = original) | The driver hardcodes all test.py settings: needed to pass `params.num_workers` (speed), `logging.track_test_probs=true` (per-image probabilities for bootstrap CIs) and to repeat randomized suppressions over 3 seeds |
 
 ## Observations: authors' code vs paper (not changed, Track A runs the code as-is)
 | File | Observation | Possible effect |

@@ -10,6 +10,10 @@ parser.add_argument("-d", "--datasets", nargs="+", type=str, required=True)
 parser.add_argument("-m", "--models", nargs="+", type=str, required=True)
 parser.add_argument("--pretrained", action='store_true', help="Use pretrained model")
 parser.add_argument("-l", "--exp_dir", type=str, default="/data/tomburgert/data/logs_feature_bias/computer_vision")
+# TRACK A: extra Hydra overrides passed to every test.py call (e.g. num_workers, track_test_probs),
+# and a list of seeds to repeat the sweep with (the authors fixed seed=1)
+parser.add_argument("--extra", nargs="*", default=[], help="Extra Hydra overrides for test.py")
+parser.add_argument("--seeds", nargs="+", type=int, default=[1])
 args = parser.parse_args()
 
 print(args.datasets)
@@ -24,7 +28,7 @@ BASE_PARAMETERS = {
     'logging.exp_dir': [args.exp_dir],
     'model.pretrained_version': [0],
     'params.cuda_no': [0],
-    'params.seed': [1]
+    'params.seed': args.seeds
 }
 
 base_test_transform = 'resize'
@@ -170,7 +174,7 @@ for dataset in args.datasets:
                         param_updates = dict(zip(other_keys, list(other_combination) + [d, c]))
                         print(f"Running test with parameters: {param_updates}")
                         overrides = [f"{key}={value}" for key, value in param_updates.items()]
-                        subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides])
+                        subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides, *args.extra])
 
             elif ALL_PARAMETERS['params.protocol_name'][0] == 'resize_bilateral_patch_shuffle':
                 # Zip bilateral_d and sigma_color
@@ -193,7 +197,7 @@ for dataset in args.datasets:
                         param_updates = dict(zip(other_keys, list(other_combination) + [d, c, g]))
                         print(f"Running test with parameters: {param_updates}")
                         overrides = [f"{key}={value}" for key, value in param_updates.items()]
-                        subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides])
+                        subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides, *args.extra])
 
             elif ALL_PARAMETERS['params.protocol_name'][0] == 'resize_gaussianblur2':
                 # Zip bilateral_d and sigma_color
@@ -215,7 +219,7 @@ for dataset in args.datasets:
                         param_updates = dict(zip(other_keys, list(other_combination) + [k, s]))
                         print(f"Running test with parameters: {param_updates}")
                         overrides = [f"{key}={value}" for key, value in param_updates.items()]
-                        subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides])
+                        subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides, *args.extra])
 
             else:
                 # Default Cartesian product for other transformations
@@ -226,4 +230,4 @@ for dataset in args.datasets:
                     param_updates = dict(zip(parameter_keys, combination))
                     print(f"Running test with parameters: {param_updates}")
                     overrides = [f"{key}={value}" for key, value in param_updates.items()]
-                    subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides])
+                    subprocess.run([python_exe, TEST_SCRIPT_PATH, *overrides, *args.extra])
