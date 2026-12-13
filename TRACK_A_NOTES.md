@@ -11,6 +11,7 @@
 - Kaggle's default Python is 3.13, too new for the pinned versions (no torch 2.4.0 wheel, pandas 2.2.2 fails to build), so the authors' requirements are installed in a separate Python 3.11 venv made with uv
 - Exact package versions: `env_track_a.txt` (via `uv pip freeze`)
 - Date set up: 2026-12-11
+- Evaluation also needs `pyarrow` (pinned 17.0.0): `logging.track_test_probs=true` writes Parquet files, but `pyarrow` is not in the authors' `requirements.txt`
 
 ## Deviations from the original code
 | Date | File | Change | Why |
