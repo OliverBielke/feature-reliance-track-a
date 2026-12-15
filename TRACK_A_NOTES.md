@@ -11,6 +11,7 @@
 - Kaggle's default Python is 3.13, too new for the pinned versions (no torch 2.4.0 wheel, pandas 2.2.2 fails to build), so the authors' requirements are installed in a separate Python 3.11 venv made with uv
 - Exact package versions: `env_track_a.txt` (via `uv pip freeze`)
 - Date set up: 2026-12-11
+- Caltech101: torchvision 0.19's download (Google Drive) returns 404 (found 2026-12-15). The `*_multi` notebooks download `caltech-101.zip` from Caltech's official record (data.caltech.edu/records/mzrjq-6wc02, md5 3138e1922a9193bfa496528edbbc45d0, the source newer torchvision versions use), unpack it to the layout torchvision 0.19 expects, and check 101 classes / 8677 images. They print whether the inner archives' md5 match the ones torchvision 0.19 expected
 - Evaluation also needs `pyarrow` (pinned 17.0.0): `logging.track_test_probs=true` writes Parquet files, but `pyarrow` is not in the authors' `requirements.txt`
 
 ## Deviations from the original code
