@@ -229,6 +229,12 @@ class BaseModel(pl.LightningModule):
         return MetricCollection(metrics)
 
     def chunk_wise_metric_calculation(self, probs, y, metric, chunk_size=1000):
+        # TRACK A: with deterministic=True, torchmetrics replaces torch.bincount by a [chunk, num_classes**2] int64
+        # table, i.e. ~8 GB per update for ImageNet (1000 classes) with chunks of 1000 -> CUDA OOM on a 16 GB T4.
+        # Cap that table at ~400 MB. Metrics accumulate counts over chunks, so results are identical; datasets with
+        # <= ~220 classes keep the original chunk size of 1000.
+        chunk_size = max(1, min(chunk_size, int(4e8 // (8 * self.cfg.dataset.num_classes ** 2))))
+
         # Reset the metrics before accumulating new results
         metric.reset()
 
