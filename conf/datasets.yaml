@@ -30,7 +30,7 @@ stl10:
   num_channels: 3
 imagenet:
   task: single_label
-  root_path: /data_read_only/imagenet2012/imagenet_pytorch
+  root_path: /tmp/datasets/imagenet
   num_classes: 1000
   num_channels: 3
 

@@ -60,7 +60,9 @@ def main(cfg):
         train_transform=get_transform(**cfg.dataaug, split='train', dataset=cfg.params.dataset),
         test_transform=get_transform(**cfg.dataaug, split='test', dataset=cfg.params.dataset)
     )
-    dm.setup()
+    # TRACK A: for imagenet only set up the test split; setup() without a stage also builds the train split,
+    # which needs the full ImageNet training set (~140 GB). Other datasets keep the original call.
+    dm.setup('test' if cfg.params.dataset == 'imagenet' else None)
 
     network = get_network(cfg.model.name, cfg.dataset.num_channels, cfg.dataset.num_classes, cfg.model.timm_pretrained)
     log_flag = 'pretrained' if cfg.model.pretrained else 'from_scratch'

@@ -1,16 +1,23 @@
-"""Track A: plot suppression curves in the layout of Burgert et al. (NeurIPS 2025).
+"""Track A: plot our suppression results in the style of Burgert et al. (NeurIPS 2025), and next to the paper's values.
 
-Reads the per-dataset summary CSVs written by the Kaggle eval notebooks and plots
-relative accuracy (paper Eq. 11): (A_sup - 1/C) / (A_orig - 1/C), i.e. chance = 0, clean = 1.
+The paper's figures (arXiv 2509.20234v4) are matplotlib defaults: one panel per file, tab10 colours, round markers,
+grid on, ticks/legend 12 pt, axis labels 14 pt, y = "Accuracy Fraction (vs. No Suppression)" in [0, 1.05],
+x = suppression strength with 0 = no suppression, patch grids up to 12. Their y values are chance-corrected relative
+accuracy (Eq. 11), which is what we compute here: (A_sup - 1/C) / (A_orig - 1/C).
 
-Figures (PDF + PNG) written to <runs>/figures/:
-  fig4_cv_finetuned.*     ~ paper Fig. 4a-c (top row): patch shuffle / bilateral filter / grayscale,
-                            one line per dataset (no ImageNet: we did not evaluate the ImageNet model)
-  fig13_cv_finetuned.*    ~ paper Fig. 13 (top row): patch rotation / Gaussian blur / channel shuffle
-  fig5_cv_average.*       ~ paper Fig. 5, CV curve only: mean over our datasets, 1-sigma error bars
-and relative_accuracy_all.csv with every setting for every dataset.
+Inputs
+  <runs>/*_eval_seed1/eval_logs/**/summary_<dataset>_resnet50.csv   (from the Kaggle eval notebooks)
+  analysis/paper_values_digitized.csv   (values read from the marker positions in the paper's SVG figures)
 
-Usage: python analysis/plot_reliance_curves.py [--runs ../track_a_runs]
+Outputs in <runs>/figures/
+  paper_style/cv_pretrained_<protocol>.{pdf,png}      our version of each panel of Fig. 4 (a-c) and Fig. 13 (a-c)
+  paper_style/domain_comparison_<protocol>.{pdf,png}  our CV curve of Fig. 5 (mean +- 1 sigma over our datasets)
+  ours_vs_paper/<protocol>.{pdf,png}                  ours (solid) vs paper (dashed), same colours
+  ours_vs_paper/cv_average_<protocol>.{pdf,png}       mean over the same datasets, ours vs paper
+  ours_vs_paper/overview.{pdf,png}                    all six protocols in one 2x3 figure
+  relative_accuracy_all.csv, ours_vs_paper.csv
+
+Usage (from the repo folder): python analysis/plot_reliance_curves.py [--runs ../track_a_runs]
 """
 import argparse
 import glob
@@ -19,32 +26,36 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 
-NUM_CLASSES = {"flowers102": 102, "caltech101": 101, "oxfordiiitpet": 37, "stl10": 10}
-LABELS = {"caltech101": "Caltech101", "flowers102": "Flowers102", "oxfordiiitpet": "Oxford-IIIT Pet", "stl10": "STL10"}
-ORDER = ["caltech101", "flowers102", "oxfordiiitpet", "stl10"]          # paper's dataset order (minus ImageNet)
-COLORS = dict(zip(ORDER, ["#257de0", "#f47230", "#00b894", "#f2a600"]))  # fixed per dataset
-MARKERS = dict(zip(ORDER, ["o", "s", "^", "D"]))                         # second encoding besides colour
-INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
+plt.rcParams["font.family"] = "DejaVu Sans"                             # matplotlib default, as in the paper
 
-# protocol -> (panel title, column that sets the strength, tick label function)
-PANELS_FIG4 = [
-    ("resize_patch_shuffle", "Shape: Patch Shuffle", "grid_size", lambda r: f"{int(r.grid_size)}", "grid size"),
-    ("resize_bilateral", "Texture: Bilateral Filter", "bilateral_d",
-     lambda r: f"{int(r.bilateral_d)}/{int(r.sigma_color)}", "d / σ_color  (σ_space = 75)"),
-    ("resize_grayscale", "Color: Grayscale", "gray_alpha", lambda r: f"{r.gray_alpha:g}", "gray α"),
-]
-PANELS_FIG13 = [
-    ("resize_patch_rotation", "Shape: Patch Rotation", "grid_size", lambda r: f"{int(r.grid_size)}", "grid size"),
-    ("resize_gaussianblur2", "Texture: Gaussian Blur", "gaussian_sigma",
-     lambda r: f"{int(r.gaussian_k)}/{r.gaussian_sigma:g}", "kernel / σ"),
-    ("resize_channel_shuffle", "Color: Channel Shuffle", None, None, ""),
-]
+NUM_CLASSES = {"imagenet": 1000, "flowers102": 102, "caltech101": 101, "oxfordiiitpet": 37, "stl10": 10}
+ORDER = ["imagenet", "caltech101", "flowers102", "oxfordiiitpet", "stl10"]  # paper's legend order
+COLORS = {"imagenet": "#2ca02c", "caltech101": "#1f77b4", "flowers102": "#ff7f0e",
+          "oxfordiiitpet": "#d62728", "stl10": "#9467bd"}                 # the paper's colour for each dataset
+YLABEL = "Accuracy Fraction (vs. No Suppression)"
+# paper: "imagenet (from scratch)" = the authors' own model; ours is torchvision IMAGENET1K_V1 (no fine-tuning)
+LEGEND = {"imagenet": "imagenet (torchvision V1)"}
+MAX_GRID = 12                                                             # the paper plots grids 2..12
+
+# protocol -> sort column, x positions (level 0 = no suppression), tick labels, x label, paper figure
+PROTOCOLS = {
+    "resize_patch_shuffle": dict(sort="grid_size", x=[0, 2, 4, 6, 8, 10, 12], ticks=None, xlabel="Grid Size", fig="Fig. 4a"),
+    "resize_bilateral": dict(sort="bilateral_d", x=list(range(7)), ticks=["0", "4", "6", "8", "10", "12", "14"], xlabel="d", fig="Fig. 4b"),
+    "resize_grayscale": dict(sort="gray_alpha", x=[0, 0.2, 0.4, 0.6, 0.8, 1.0], ticks=["0", "0.2", "0.4", "0.6", "0.8", "1.0"], xlabel="alpha", fig="Fig. 4c"),
+    "resize_patch_rotation": dict(sort="grid_size", x=[0, 2, 4, 6, 8, 10, 12], ticks=None, xlabel="Grid Size", fig="Fig. 13a"),
+    "resize_gaussianblur2": dict(sort="gaussian_sigma", x=list(range(8)),
+                                 ticks=["0", "(3, 0.33)", "", "(7, 1.0)", "", "(11, 1.66)", "", "(15, 2.33)"],
+                                 xlabel="(k, sigma)", fig="Fig. 13b"),
+    "resize_channel_shuffle": dict(sort=None, x=[0, 1], ticks=None, xlabel="alpha", fig="Fig. 13c"),
+}
+DOMAIN_PROTOCOLS = ["resize_patch_shuffle", "resize_bilateral", "resize_grayscale"]   # Fig. 5 (a-c)
 
 
-def load(runs):
+def load_ours(runs):
     frames = []
     for path in glob.glob(os.path.join(runs, "*_eval_seed1", "eval_logs", "**", "summary_*_resnet50.csv"), recursive=True):
         df = pd.read_csv(path)
@@ -52,8 +63,7 @@ def load(runs):
         clean = df.loc[df.protocol == "resize_no_suppression", "test_accmac"]
         assert len(clean) == 1, f"{path}: expected one no-suppression result"
         chance = 1 / NUM_CLASSES[ds]
-        df["dataset"] = ds
-        df["clean_accmac"] = clean.iloc[0]
+        df["dataset"], df["clean_accmac"] = ds, clean.iloc[0]
         df["rel_accmac"] = (df.test_accmac - chance) / (clean.iloc[0] - chance)
         df["source"] = os.path.relpath(path, runs)
         frames.append(df)
@@ -61,102 +71,144 @@ def load(runs):
     return pd.concat(frames, ignore_index=True)
 
 
-def style(ax, title, xlabel):
-    ax.set_title(title, fontsize=10, color=INK, loc="left")
-    ax.set_xlabel(xlabel, fontsize=8.5, color=INK2)
-    ax.set_ylim(-0.05, 1.08)
-    ax.axhline(0, color=INK2, lw=0.8, ls=(0, (3, 3)), zorder=1)
-    ax.grid(axis="y", color=GRID, lw=0.8)
-    ax.set_axisbelow(True)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
-    for s in ("left", "bottom"):
-        ax.spines[s].set_color("#bdbdbd")
-    ax.tick_params(colors=INK2, labelsize=8)
+def ours_curve(df, ds, protocol):
+    """Relative accuracy per level: level 0 = 1 (no suppression), then the settings in increasing strength."""
+    spec = PROTOCOLS[protocol]
+    d = df[(df.dataset == ds) & (df.protocol == protocol)]
+    if spec["sort"] == "grid_size":
+        d = d[d.grid_size <= MAX_GRID]
+    if spec["sort"]:
+        d = d.sort_values(spec["sort"])
+    y = np.r_[1.0, d.rel_accmac.values]
+    assert len(y) == len(spec["x"]), f"{ds} {protocol}: {len(y)} levels, expected {len(spec['x'])}"
+    return y
 
 
-def curve(df, ds, protocol, sort_col, tick):
-    """Clean point (strength 0, rel. acc 1) followed by the protocol's settings in increasing strength."""
-    d = df[(df.dataset == ds) & (df.protocol == protocol)].sort_values(sort_col)
-    return ["orig"] + [tick(r) for r in d.itertuples()], np.r_[1.0, d.rel_accmac.values]
+def paper_curve(paper, ds, protocol):
+    d = paper[(paper.dataset == ds) & (paper.protocol == protocol)].sort_values("level")
+    return d.rel_acc_paper.values if len(d) else None
 
 
-def per_dataset_figure(df, panels, datasets, title, out):
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.4), sharey=True)
-    for ax, (protocol, ptitle, sort_col, tick, xlabel) in zip(axes, panels):
-        if sort_col is None:                       # single setting: one dot per dataset
-            x = np.arange(len(datasets))
-            for i, ds in enumerate(datasets):
-                v = df[(df.dataset == ds) & (df.protocol == protocol)].rel_accmac.iloc[0]
-                ax.plot([i], [v], MARKERS[ds], color=COLORS[ds], ms=8, mec="white", mew=1.5, zorder=3)
-                ax.annotate(f"{v:.2f}", (i, v), textcoords="offset points", xytext=(0, 9), ha="center", fontsize=8, color=INK)
-            ax.set_xticks(x, [LABELS[d] for d in datasets], rotation=20)
-            ax.set_xlim(-0.6, len(datasets) - 0.4)
-        else:
-            for ds in datasets:
-                ticks, y = curve(df, ds, protocol, sort_col, tick)
-                ax.plot(range(len(y)), y, "-", marker=MARKERS[ds], color=COLORS[ds], lw=2, ms=6,
-                        mec="white", mew=1.2, label=LABELS[ds], zorder=3)
-            ax.set_xticks(range(len(ticks)), ticks)
-        style(ax, ptitle, xlabel)
-    axes[0].set_ylabel("Relative accuracy", fontsize=9, color=INK)
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=len(datasets), frameon=False, fontsize=9, bbox_to_anchor=(0.5, 1.0))
-    fig.suptitle(title, fontsize=9, color=INK2, y=0.06)
-    fig.tight_layout(rect=(0, 0.06, 1, 0.95))
-    save(fig, out)
-
-
-def average_figure(df, datasets, out):
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.4), sharey=True)
-    for ax, (protocol, ptitle, sort_col, tick, xlabel) in zip(axes, PANELS_FIG4):
-        ys = []
-        for ds in datasets:
-            ticks, y = curve(df, ds, protocol, sort_col, tick)
-            ys.append(y)
-        ys = np.vstack(ys)
-        m, s = ys.mean(0), ys.std(0)              # population SD over datasets (1 sigma)
-        ax.errorbar(range(len(m)), m, yerr=s, color=COLORS["caltech101"], lw=2, marker="o", ms=6, mec="white",
-                    mew=1.2, capsize=3, elinewidth=1, label=f"CV (mean ± 1σ over {len(datasets)} datasets)", zorder=3)
-        ax.set_xticks(range(len(ticks)), ticks)
-        style(ax, ptitle, xlabel)
-    axes[0].set_ylabel("Relative accuracy", fontsize=9, color=INK)
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", frameon=False, fontsize=9, bbox_to_anchor=(0.5, 1.0))
-    fig.suptitle("ResNet50 fine-tuned from torchvision IMAGENET1K_V1 weights, seed 1. "
-                 "Paper's CV average also includes ImageNet.", fontsize=9, color=INK2, y=0.06)
-    fig.tight_layout(rect=(0, 0.06, 1, 0.95))
-    save(fig, out)
+def paper_axes(ax, protocol, fontsize=12, labelsize=14):
+    spec = PROTOCOLS[protocol]
+    ax.set_ylim(0, 1.05)
+    ax.grid(True)
+    if spec["ticks"]:
+        ax.set_xticks(spec["x"], spec["ticks"])
+    elif protocol == "resize_channel_shuffle":
+        ax.set_xticks([0, 1])
+    ax.set_xlabel(spec["xlabel"], fontsize=labelsize)
+    ax.set_ylabel(YLABEL, fontsize=labelsize)
+    ax.tick_params(labelsize=fontsize)
 
 
 def save(fig, out):
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     for ext in ("pdf", "png"):
         fig.savefig(f"{out}.{ext}", dpi=200, bbox_inches="tight")
     plt.close(fig)
-    print("wrote", out + ".{pdf,png}")
+
+
+def paper_style_panels(df, datasets, out_dir):
+    for protocol, spec in PROTOCOLS.items():
+        fig, ax = plt.subplots()                                      # matplotlib default 6.4 x 4.8 in, as the paper
+        for ds in datasets:
+            ax.plot(spec["x"], ours_curve(df, ds, protocol), marker="o", color=COLORS[ds], label=LEGEND.get(ds, f"{ds} (pretrained)"))
+        paper_axes(ax, protocol)
+        ax.legend(fontsize=12)
+        save(fig, os.path.join(out_dir, f"cv_pretrained_{protocol}"))
+
+
+def mean_sd(curves):
+    a = np.vstack(curves)
+    return a.mean(0), a.std(0)                                        # population SD, as in the paper's Fig. 5
+
+
+def paper_style_domain(df, datasets, out_dir):
+    for protocol in DOMAIN_PROTOCOLS:
+        spec = PROTOCOLS[protocol]
+        m, s = mean_sd([ours_curve(df, ds, protocol) for ds in datasets])
+        fig, ax = plt.subplots()
+        ax.errorbar(spec["x"], m, yerr=s, marker="o", color=COLORS["flowers102"], capsize=4, label="CV (pretrained)")
+        paper_axes(ax, protocol)
+        ax.legend(fontsize=12)
+        save(fig, os.path.join(out_dir, f"domain_comparison_{protocol}"))
+
+
+def comparison_panel(ax, df, paper, datasets, protocol, fontsize=12, labelsize=14, legend=True):
+    spec = PROTOCOLS[protocol]
+    for ds in datasets:
+        ax.plot(spec["x"], ours_curve(df, ds, protocol), marker="o", color=COLORS[ds])
+        p = paper_curve(paper, ds, protocol)
+        if p is not None:
+            ax.plot(spec["x"], p, ls="--", marker="o", mfc="white", color=COLORS[ds], alpha=0.9)
+    paper_axes(ax, protocol, fontsize, labelsize)
+    if legend:
+        handles = [Line2D([], [], color=COLORS[ds], marker="o", label=LEGEND.get(ds, ds)) for ds in datasets] + [
+            Line2D([], [], color="black", marker="o", label="ours (Track A)"),
+            Line2D([], [], color="black", ls="--", marker="o", mfc="white", label="paper")]
+        ax.legend(handles=handles, fontsize=fontsize - 2)
+
+
+def comparison_figures(df, paper, datasets, out_dir):
+    rows = []
+    for protocol, spec in PROTOCOLS.items():
+        fig, ax = plt.subplots()
+        comparison_panel(ax, df, paper, datasets, protocol)
+        save(fig, os.path.join(out_dir, protocol))
+        for ds in datasets:
+            o, p = ours_curve(df, ds, protocol), paper_curve(paper, ds, protocol)
+            for lvl, (x, yo) in enumerate(zip(spec["x"], o)):
+                if lvl == 0:
+                    continue
+                yp = p[lvl] if p is not None else np.nan
+                rows.append(dict(protocol=protocol, dataset=ds, level=lvl, x=x,
+                                 tick=spec["ticks"][lvl] if spec["ticks"] else x,
+                                 rel_acc_ours=round(yo, 4), rel_acc_paper=yp, diff=round(yo - yp, 4)))
+    for protocol in DOMAIN_PROTOCOLS:
+        spec = PROTOCOLS[protocol]
+        m, s = mean_sd([ours_curve(df, ds, protocol) for ds in datasets])
+        pm, ps = mean_sd([paper_curve(paper, ds, protocol) for ds in datasets])
+        fig, ax = plt.subplots()
+        ax.errorbar(spec["x"], m, yerr=s, marker="o", color=COLORS["flowers102"], capsize=4, label="CV (pretrained), ours")
+        ax.errorbar(spec["x"], pm, yerr=ps, marker="o", mfc="white", ls="--", color="#7f7f7f", capsize=4,
+                    label="CV (pretrained), paper")
+        paper_axes(ax, protocol)
+        ax.legend(fontsize=12, title=f"mean ± 1σ over {len(datasets)} datasets", title_fontsize=10)
+        save(fig, os.path.join(out_dir, f"cv_average_{protocol}"))
+    fig, axes = plt.subplots(2, 3, figsize=(16, 9.5))
+    for ax, protocol in zip(axes.flat, PROTOCOLS):
+        comparison_panel(ax, df, paper, datasets, protocol, fontsize=10, labelsize=11, legend=protocol == "resize_patch_shuffle")
+        ax.set_title(f"{PROTOCOLS[protocol]['fig']}: {protocol.replace('resize_', '')}", fontsize=12)
+    fig.tight_layout()
+    save(fig, os.path.join(out_dir, "overview"))
+    return pd.DataFrame(rows)
 
 
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default=os.path.join(here, "..", "..", "track_a_runs"))
+    ap.add_argument("--paper", default=os.path.join(here, "paper_values_digitized.csv"))
     args = ap.parse_args()
     runs = os.path.abspath(args.runs)
-    df = load(runs)
+    df, paper = load_ours(runs), pd.read_csv(args.paper)
     datasets = [d for d in ORDER if d in set(df.dataset)]
-    n = df.groupby("dataset").size()
-    print("results per dataset:", n.to_dict())
-    out_dir = os.path.join(runs, "figures")
-    os.makedirs(out_dir, exist_ok=True)
+    print("results per dataset:", df.groupby("dataset").size().to_dict())
+    out = os.path.join(runs, "figures")
+    os.makedirs(out, exist_ok=True)
 
     cols = ["dataset", "protocol", "grid_size", "bilateral_d", "sigma_color", "gaussian_k", "gaussian_sigma",
             "nlmeans_h", "gray_alpha", "test_accmac", "test_accmic", "clean_accmac", "rel_accmac", "source"]
-    df[cols].sort_values(["dataset", "protocol"]).to_csv(os.path.join(out_dir, "relative_accuracy_all.csv"), index=False)
+    df[cols].sort_values(["dataset", "protocol"]).to_csv(os.path.join(out, "relative_accuracy_all.csv"), index=False)
 
-    note = "ResNet50 fine-tuned from torchvision IMAGENET1K_V1 weights (authors' ImageNet checkpoint unpublished), seed 1."
-    per_dataset_figure(df, PANELS_FIG4, datasets, note, os.path.join(out_dir, "fig4_cv_finetuned"))
-    per_dataset_figure(df, PANELS_FIG13, datasets, note, os.path.join(out_dir, "fig13_cv_finetuned"))
-    average_figure(df, datasets, os.path.join(out_dir, "fig5_cv_average"))
+    paper_style_panels(df, datasets, os.path.join(out, "paper_style"))
+    paper_style_domain(df, datasets, os.path.join(out, "paper_style"))
+    cmp = comparison_figures(df, paper, datasets, os.path.join(out, "ours_vs_paper"))
+    cmp.to_csv(os.path.join(out, "ours_vs_paper.csv"), index=False)
+    print("mean |ours - paper| per protocol:")
+    print(cmp.groupby("protocol")["diff"].apply(lambda d: d.abs().mean()).round(3).to_string())
+    print("wrote figures to", out)
 
 
 if __name__ == "__main__":
