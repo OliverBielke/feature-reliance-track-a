@@ -36,27 +36,27 @@ imagenet:
 
 bloodmnist:
   task: single_label
-  root_path: /data/tomburgert/data/datasets/bloodmnist
+  root_path: /tmp/datasets/bloodmnist
   num_classes: 8
   num_channels: 3
 retinamnist:
   task: ordinal_regression
-  root_path: /data/tomburgert/data/datasets/retinamnist
+  root_path: /tmp/datasets/retinamnist
   num_classes: 5
   num_channels: 3
 chestmnist:
   task: binary_classification
-  root_path: /data/tomburgert/data/datasets/chestmnist
+  root_path: /tmp/datasets/chestmnist
   num_classes: 1
   num_channels: 3
 pathmnist:
   task: single_label
-  root_path: /data/tomburgert/data/datasets/pathmnist
+  root_path: /tmp/datasets/pathmnist
   num_classes: 9
   num_channels: 3
 dermamnist:
   task: single_label
-  root_path: /data/tomburgert/data/datasets/dermamnist
+  root_path: /tmp/datasets/dermamnist
   num_classes: 7
   num_channels: 3
 

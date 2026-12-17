@@ -62,6 +62,9 @@ class Optimizer:
     lr: float = 0.0001
     momentum: float = 0.9
     steps: int = 4
+    # TRACK A DEVIATION (opt-in): 'step' = authors' behaviour (scheduler stepped after every optimizer step,
+    # i.e. every batch); 'epoch' = stepped once per training epoch. Not used by the timm 'cosine' scheduler.
+    scheduler_interval: str = 'step'
     weight_decay: float = 0.0001
     t_0: int = 10
     t_mult: int = 2

@@ -25,6 +25,9 @@
 | 2026-12-16 | conf/datasets.yaml | imagenet root_path → /tmp/datasets/imagenet | Hardcoded to the authors' server; Kaggle path |
 | 2026-12-16 | base.py `chunk_wise_metric_calculation` | Test-metric chunk size capped at `4e8 // (8 * num_classes**2)` (ImageNet: 50 instead of 1000; all other datasets unchanged at 1000) | With `deterministic=True` torchmetrics replaces `torch.bincount` by a [chunk, num_classes²] int64 table: ~8 GB per update for 1000 classes → CUDA OOM on the T4. Metrics accumulate counts over chunks, so results are identical |
 | 2026-12-16 | kaggle/track_a_eval_imagenet.ipynb (no change to the authors' code) | ImageNet line: torchvision ResNet50 `IMAGENET1K_V1`, no fine-tuning, saved as a checkpoint at the path `test.py` expects; evaluated on a 10k subset of the ImageNet validation set (10 images per class, seed 0, list saved as `imagenet_val_subset.csv`) built from Kaggle's ImageNet Object Localization Challenge data | The authors' ImageNet-from-scratch model is not published; torchvision V1 is also trained from scratch with a simple recipe and is our fine-tuning init. 10k subset as planned in the project proposal (authors' code uses all 50k) |
+| 2026-12-17 | conf/datasets.yaml | root_path of the 5 MedMNIST datasets → /tmp/datasets/<dataset> | Hardcoded to the authors' server; Kaggle path |
+| 2026-12-17 | config.py, base.py | New option `optimizer.scheduler_interval` (default `step` = original behaviour: scheduler stepped after every optimizer step). With `epoch`, the scheduler is stepped once per epoch in `on_train_epoch_end` (timm `cosine` unaffected) | Needed for the MI recipe (Table 12: StepLR (3)), see observation below. Only used where a run states `scheduler_interval=epoch`; all CV runs so far used the default |
+| 2026-12-17 | kaggle/track_a_train_mi.ipynb (no change to the authors' code) | MI training notebook: ResNet50 from scratch, Table 12 MI settings (50 epochs, batch 64, AdamW lr 1e-3, wd 1e-5, `step_lr` with `steps=3`, RRC+HF), seed 1; two datasets in parallel on Kaggle's 2 T4s (one process per GPU via `params.cuda_no`); `num_workers=2` (speed only) | One Kaggle session for Blood/Derma/RetinaMNIST |
 
 ## Observations: authors' code vs paper (not changed, Track A runs the code as-is)
 | File | Observation | Possible effect |
@@ -33,6 +36,9 @@
 | transform.py `get_transform` | `if 'resize':` is always true, so a `Resize(224)` is appended after every transform in the list | Mostly a no-op at 224×224, but an extra resize after e.g. RRC |
 | data/computer_vision/flowers.py | `Flowers102(...)` is created without `download=True`, despite the README saying the CV datasets download automatically | Must pre-download the data |
 | training.py | Fine-tuning starts from the authors' own, unpublished ImageNet checkpoint; the paper only says "IN-1k" weights | Published code cannot reproduce the CV results without that checkpoint (see deviations) |
+| base.py `optimizer_step` + `configure_optimizers` (`step_lr`) | StepLR uses `step_size = int(max_epochs / steps)` and `gamma = 0.1`, and is stepped every *batch* (same mechanism as above). For the MI setting (50 epochs, steps=3) the LR is divided by 10 every 16 batches: ~1e-14 after epoch 1 on BloodMNIST (187 batches/epoch), ~1e-4 after epoch 1 on RetinaMNIST (17 batches) | Training effectively stops within the first epoch. Hard to reconcile with the paper's MI accuracies (Table 7, e.g. BloodMNIST val accmac 0.987), so the paper's MI models were probably not trained with per-batch stepping. Also affects the CV from-scratch recipe (StepLR (4)), which we don't run |
+| data/medical_imaging/*.py | `MedMNIST(..., download=False)` | Must pre-download the `.npz` files |
+| conf/datasets.yaml, base.py | RetinaMNIST is `ordinal_regression`, but the code treats it exactly like `single_label` (cross-entropy, argmax); it only adds Cohen's kappa as a metric | No ordinal loss or head |
 
 ## Runs
 | Date | Dataset | Model | Command | Result / notes |

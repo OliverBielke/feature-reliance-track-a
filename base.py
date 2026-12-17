@@ -87,6 +87,10 @@ class BaseModel(pl.LightningModule):
         output = self.train_metrics.compute()
         self.log_dict(output)
         self.train_metrics.reset()
+        if self.cfg.optimizer.scheduler_interval == 'epoch' and self.cfg.optimizer.scheduler_name != 'cosine':
+            self.lr_scheduler.step()
+        elif self.cfg.optimizer.scheduler_interval not in ('step', 'epoch'):
+            raise ValueError('optimizer.scheduler_interval must be step or epoch')
 
     def on_validation_epoch_end(self):
         output = self.val_metrics.compute()
@@ -117,9 +121,10 @@ class BaseModel(pl.LightningModule):
         if self.cfg.optimizer.scheduler_name == 'cosine':
             # Step timm's CosineLRScheduler with epoch if per-epoch stepping
             self.lr_scheduler.step(epoch)
-        else:
-            # Step standard PyTorch scheduler
+        elif self.cfg.optimizer.scheduler_interval == 'step':
+            # Step standard PyTorch scheduler (authors' behaviour: once per optimizer step, i.e. per batch)
             self.lr_scheduler.step()
+        # TRACK A DEVIATION (opt-in): with scheduler_interval == 'epoch' the scheduler is stepped in on_train_epoch_end
 
     def configure_optimizers(self):
         if self.cfg.optimizer.optimizer_name == 'adam_w':
