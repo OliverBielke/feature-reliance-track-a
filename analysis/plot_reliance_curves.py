@@ -53,6 +53,7 @@ PROTOCOLS = {
     "resize_channel_shuffle": dict(sort=None, x=[0, 1], ticks=None, xlabel="alpha", fig="Fig. 13c"),
 }
 DOMAIN_PROTOCOLS = ["resize_patch_shuffle", "resize_bilateral", "resize_grayscale"]   # Fig. 5 (a-c)
+CV_DATASETS = ["caltech101", "flowers102", "oxfordiiitpet", "stl10"]   # fine-tuned CV datasets: the Fig. 5 average excludes ImageNet
 
 
 def load_ours(runs):
@@ -125,9 +126,10 @@ def mean_sd(curves):
 
 
 def paper_style_domain(df, datasets, out_dir):
+    cv = [d for d in datasets if d in CV_DATASETS]
     for protocol in DOMAIN_PROTOCOLS:
         spec = PROTOCOLS[protocol]
-        m, s = mean_sd([ours_curve(df, ds, protocol) for ds in datasets])
+        m, s = mean_sd([ours_curve(df, ds, protocol) for ds in cv])
         fig, ax = plt.subplots()
         ax.errorbar(spec["x"], m, yerr=s, marker="o", color=COLORS["flowers102"], capsize=4, label="CV (pretrained)")
         paper_axes(ax, protocol)
@@ -165,16 +167,17 @@ def comparison_figures(df, paper, datasets, out_dir):
                 rows.append(dict(protocol=protocol, dataset=ds, level=lvl, x=x,
                                  tick=spec["ticks"][lvl] if spec["ticks"] else x,
                                  rel_acc_ours=round(yo, 4), rel_acc_paper=yp, diff=round(yo - yp, 4)))
+    cv = [d for d in datasets if d in CV_DATASETS]
     for protocol in DOMAIN_PROTOCOLS:
         spec = PROTOCOLS[protocol]
-        m, s = mean_sd([ours_curve(df, ds, protocol) for ds in datasets])
-        pm, ps = mean_sd([paper_curve(paper, ds, protocol) for ds in datasets])
+        m, s = mean_sd([ours_curve(df, ds, protocol) for ds in cv])
+        pm, ps = mean_sd([paper_curve(paper, ds, protocol) for ds in cv])
         fig, ax = plt.subplots()
         ax.errorbar(spec["x"], m, yerr=s, marker="o", color=COLORS["flowers102"], capsize=4, label="CV (pretrained), ours")
         ax.errorbar(spec["x"], pm, yerr=ps, marker="o", mfc="white", ls="--", color="#7f7f7f", capsize=4,
                     label="CV (pretrained), paper")
         paper_axes(ax, protocol)
-        ax.legend(fontsize=12, title=f"mean ± 1σ over {len(datasets)} datasets", title_fontsize=10)
+        ax.legend(fontsize=12, title=f"mean ± 1σ over {len(cv)} CV datasets", title_fontsize=10)
         save(fig, os.path.join(out_dir, f"cv_average_{protocol}"))
     fig, axes = plt.subplots(2, 3, figsize=(16, 9.5))
     for ax, protocol in zip(axes.flat, PROTOCOLS):
