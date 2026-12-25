@@ -6,7 +6,8 @@ x = suppression strength with 0 = no suppression, patch grids up to 12. Their y 
 accuracy (Eq. 11), which is what we compute here: (A_sup - 1/C) / (A_orig - 1/C).
 
 Inputs
-  <runs>/*_eval_seed1/eval_logs/**/summary_<dataset>_resnet50.csv   (from the Kaggle eval notebooks)
+  <runs>/*_eval_seed1/eval_logs/**/summary_<dataset>_resnet50.csv   (from the Kaggle eval notebooks; CV datasets only,
+      run folders matching --exclude skipped, default "lrbatch"; each dataset must come from one run folder)
   analysis/paper_values_digitized.csv   (values read from the marker positions in the paper's SVG figures)
 
 Outputs in <runs>/figures/
@@ -17,7 +18,7 @@ Outputs in <runs>/figures/
   ours_vs_paper/overview.{pdf,png}                    all six protocols in one 2x3 figure
   relative_accuracy_all.csv, ours_vs_paper.csv
 
-Usage (from the repo folder): python analysis/plot_reliance_curves.py [--runs ../track_a_runs]
+Usage (from the repo folder): python analysis/plot_reliance_curves.py [--runs ../track_a_runs] [--exclude lrbatch]
 """
 import argparse
 import glob
@@ -56,11 +57,21 @@ DOMAIN_PROTOCOLS = ["resize_patch_shuffle", "resize_bilateral", "resize_grayscal
 CV_DATASETS = ["caltech101", "flowers102", "oxfordiiitpet", "stl10"]   # fine-tuned CV datasets: the Fig. 5 average excludes ImageNet
 
 
-def load_ours(runs):
-    frames = []
-    for path in glob.glob(os.path.join(runs, "*_eval_seed1", "eval_logs", "**", "summary_*_resnet50.csv"), recursive=True):
-        df = pd.read_csv(path)
+def load_ours(runs, exclude):
+    """Summary CSVs of all *_eval_seed1 run folders, except folders whose name contains a pattern in `exclude`
+    (default: the MI lr_step=batch models, which are kept only for the reproducibility discussion) and datasets this
+    CV script does not plot (no entry in NUM_CLASSES, e.g. the MedMNIST datasets). Each dataset must come from exactly
+    one run folder, so two versions of the same model can never be mixed in one curve."""
+    frames, skipped, folder_of = [], {}, {}
+    for path in sorted(glob.glob(os.path.join(runs, "*_eval_seed1", "eval_logs", "**", "summary_*_resnet50.csv"), recursive=True)):
+        run = os.path.relpath(path, runs).split(os.sep)[0]
         ds = os.path.basename(path)[len("summary_"):-len("_resnet50.csv")]
+        if any(pat in run for pat in exclude):
+            skipped.setdefault(f"{run} (excluded by --exclude)", []).append(ds); continue
+        if ds not in NUM_CLASSES:
+            skipped.setdefault(f"{run} (not a CV dataset)", []).append(ds); continue
+        assert folder_of.setdefault(ds, run) == run, f"{ds} found in two run folders: {folder_of[ds]} and {run}"
+        df = pd.read_csv(path)
         clean = df.loc[df.protocol == "resize_no_suppression", "test_accmac"]
         assert len(clean) == 1, f"{path}: expected one no-suppression result"
         chance = 1 / NUM_CLASSES[ds]
@@ -68,6 +79,8 @@ def load_ours(runs):
         df["rel_accmac"] = (df.test_accmac - chance) / (clean.iloc[0] - chance)
         df["source"] = os.path.relpath(path, runs)
         frames.append(df)
+    for k, v in skipped.items():
+        print(f"skipped {k}: {', '.join(v)}")
     assert frames, f"no summary CSVs found under {runs}"
     return pd.concat(frames, ignore_index=True)
 
@@ -193,9 +206,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default=os.path.join(here, "..", "..", "track_a_runs"))
     ap.add_argument("--paper", default=os.path.join(here, "paper_values_digitized.csv"))
+    ap.add_argument("--exclude", nargs="*", default=["lrbatch"],
+                    help="skip run folders whose name contains any of these (default: lrbatch = MI models trained with "
+                         "the authors' per-batch scheduler stepping); pass --exclude with no value to keep all")
     args = ap.parse_args()
     runs = os.path.abspath(args.runs)
-    df, paper = load_ours(runs), pd.read_csv(args.paper)
+    df, paper = load_ours(runs, args.exclude), pd.read_csv(args.paper)
     datasets = [d for d in ORDER if d in set(df.dataset)]
     print("results per dataset:", df.groupby("dataset").size().to_dict())
     out = os.path.join(runs, "figures")
