@@ -19,6 +19,9 @@ Outputs in <runs>/figures/
   ours_vs_paper/mi_<protocol>.{pdf,png}               MI: ours (solid) vs paper (dashed), our datasets only
   ours_vs_paper/overview_mi.{pdf,png}                 the three MI protocols in one 1x3 figure
   ours_vs_paper_mi.csv
+  paper_style/mi_scratch_lrbatch_<protocol>.{pdf,png}  Fig. 4 (d-f) for the MI models of the authors' code as published
+  ours_vs_paper/overview_mi_lrepoch_vs_lrbatch.{pdf,png}  per-epoch (solid) vs per-batch (dash-dot) MI models
+  relative_accuracy_mi_lrbatch.csv
   paper_style/domain_comparison_<protocol>.{pdf,png}  our CV curve of Fig. 5 (mean +- 1 sigma over our datasets)
   ours_vs_paper/<protocol>.{pdf,png}                  ours (solid) vs paper (dashed), same colours
   ours_vs_paper/cv_average_<protocol>.{pdf,png}       mean over the same datasets, ours vs paper
@@ -71,7 +74,7 @@ DOMAIN_PROTOCOLS = ["resize_patch_shuffle", "resize_bilateral", "resize_grayscal
 CV_DATASETS = ["caltech101", "flowers102", "oxfordiiitpet", "stl10"]   # fine-tuned CV datasets: the Fig. 5 average excludes ImageNet
 
 
-def load_ours(runs, exclude):
+def load_ours(runs, exclude, require=None):
     """Summary CSVs of all *_eval_seed1 run folders, except folders whose name contains a pattern in `exclude`
     (default: the MI lr_step=batch models, which are kept only for the reproducibility discussion) and datasets
     without a class count in NUM_CLASSES. Each dataset must come from exactly one run folder, so two versions of the
@@ -80,6 +83,8 @@ def load_ours(runs, exclude):
     for path in sorted(glob.glob(os.path.join(runs, "*_eval_seed1", "eval_logs", "**", "summary_*_resnet50.csv"), recursive=True)):
         run = os.path.relpath(path, runs).split(os.sep)[0]
         ds = os.path.basename(path)[len("summary_"):-len("_resnet50.csv")]
+        if require is not None and require not in run:
+            continue
         if any(pat in run for pat in exclude):
             skipped.setdefault(f"{run} (excluded by --exclude)", []).append(ds); continue
         if ds not in NUM_CLASSES:
@@ -183,7 +188,7 @@ def mi_comparison(df, paper, datasets, out_dir):
     return pd.DataFrame(rows)
 
 
-def mi_panels(df, datasets, out_dir):
+def mi_panels(df, datasets, out_dir, prefix="mi_scratch_", label="from scratch", ls="-"):
     """Our version of Fig. 4 (d-f): MI models trained from scratch, shape / texture / colour suppression.
     The y range is the paper's [0, 1.05] unless a value lies outside it (relative accuracy can leave [0, 1] when the
     clean accuracy is close to chance); then it is widened and a dotted line marks 0 and 1."""
@@ -193,13 +198,39 @@ def mi_panels(df, datasets, out_dir):
         lo, hi = y_range(curves.values())
         fig, ax = plt.subplots()
         for ds, y in curves.items():
-            ax.plot(spec["x"], y, marker="o", color=MI_COLORS[ds], label=f"{ds} (from scratch)")
+            ax.plot(spec["x"], y, marker="o", ls=ls, color=MI_COLORS[ds], label=f"{ds} ({label})")
         paper_axes(ax, protocol, ylim=(lo, hi))
         if (lo, hi) != (0.0, 1.05):
             for yv in (0, 1):
                 ax.axhline(yv, color="black", lw=0.8, ls=":")
         ax.legend(fontsize=12)
-        save(fig, os.path.join(out_dir, f"mi_scratch_{protocol}"))
+        save(fig, os.path.join(out_dir, f"{prefix}{protocol}"))
+
+
+def mi_version_overlay(df_epoch, df_batch, datasets, out_dir):
+    """MI: per-epoch models (solid) vs the authors' code as published, per-batch StepLR (dash-dot), 1x3 figure.
+    The per-batch models are close to chance on DermaMNIST and RetinaMNIST, so their relative accuracy is unstable."""
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    for ax, protocol in zip(axes, DOMAIN_PROTOCOLS):
+        spec = PROTOCOLS[protocol]
+        ce = {ds: ours_curve(df_epoch, ds, protocol) for ds in datasets}
+        cb = {ds: ours_curve(df_batch, ds, protocol) for ds in datasets}
+        lo, hi = y_range(list(ce.values()) + list(cb.values()))
+        for ds in datasets:
+            ax.plot(spec["x"], ce[ds], marker="o", color=MI_COLORS[ds])
+            ax.plot(spec["x"], cb[ds], marker="s", ls="-.", mfc="white", color=MI_COLORS[ds])
+        paper_axes(ax, protocol, fontsize=10, labelsize=11, ylim=(lo, hi))
+        if (lo, hi) != (0.0, 1.05):
+            for yv in (0, 1):
+                ax.axhline(yv, color="black", lw=0.8, ls=":")
+        ax.set_title(f"{protocol.replace('resize_', '')} (MI): per-epoch vs per-batch LR step", fontsize=12)
+        if protocol == "resize_patch_shuffle":
+            handles = [Line2D([], [], color=MI_COLORS[ds], marker="o", label=ds) for ds in datasets] + [
+                Line2D([], [], color="black", marker="o", label="per-epoch LR step (ours)"),
+                Line2D([], [], color="black", ls="-.", marker="s", mfc="white", label="per-batch (authors' code)")]
+            ax.legend(handles=handles, fontsize=8)
+    fig.tight_layout()
+    save(fig, os.path.join(out_dir, "overview_mi_lrepoch_vs_lrbatch"))
 
 
 def mean_sd(curves):
@@ -310,6 +341,14 @@ def main():
         print("MI mean |ours - paper| per protocol and dataset:")
         print(cmp_mi.pivot_table(index="dataset", columns="protocol", values="diff",
                                  aggfunc=lambda d: d.abs().mean()).round(3).to_string())
+        # per-batch (authors' code as published) MI models: own panels and an overlay with the per-epoch ones
+        df_b = load_ours(runs, [], require="lrbatch")
+        mi_b = [d for d in MI_DATASETS if d in set(df_b.dataset)]
+        if mi_b:
+            mi_panels(df_b, mi_b, os.path.join(out, "paper_style"), prefix="mi_scratch_lrbatch_",
+                      label="per-batch LR step", ls="-.")
+            mi_version_overlay(df, df_b, [d for d in mi if d in mi_b], os.path.join(out, "ours_vs_paper"))
+            df_b[cols].sort_values(["dataset", "protocol"]).to_csv(os.path.join(out, "relative_accuracy_mi_lrbatch.csv"), index=False)
     print("wrote figures to", out)
 
 
