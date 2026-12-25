@@ -10,16 +10,16 @@ Inputs
   <runs>/*_eval_seed1/eval_logs/**/summary_<dataset>_resnet50.csv   (from the Kaggle eval notebooks; CV datasets only,
       run folders matching --exclude skipped, default "lrbatch"; each dataset must come from one run folder)
   analysis/paper_values_digitized.csv   (values read from the marker positions in the paper's SVG figures: CV Fig. 4 a-c
-      and Fig. 13; MI Fig. 4 d-f, all five MedMNIST datasets. MI grayscale points that sit exactly on the y=0 axis line
+      and Fig. 13 a-c; MI Fig. 4 d-f and Fig. 13 d-f, all five MedMNIST datasets. MI grayscale points that sit exactly on the y=0 axis line
       may be negative values clipped by the paper's axis range)
 
 Outputs in <runs>/figures/ (--metric mac, default) or <runs>/figures_micro/ (--metric mic, same file names)
   paper_style/cv_pretrained_<protocol>.{pdf,png}      our version of each panel of Fig. 4 (a-c) and Fig. 13 (a-c)
-  paper_style/mi_scratch_<protocol>.{pdf,png}         our version of Fig. 4 (d-f), MI models trained from scratch
+  paper_style/mi_scratch_<protocol>.{pdf,png}         our version of Fig. 4 (d-f) and Fig. 13 (d-f), MI models from scratch
   ours_vs_paper/mi_<protocol>.{pdf,png}               MI: ours (solid) vs paper (dashed), our datasets only
-  ours_vs_paper/overview_mi.{pdf,png}                 the three MI protocols in one 1x3 figure
+  ours_vs_paper/overview_mi.{pdf,png}                 all six MI protocols in one 2x3 figure (Fig. 4 d-f, Fig. 13 d-f)
   ours_vs_paper_mi.csv
-  paper_style/mi_scratch_lrbatch_<protocol>.{pdf,png}  Fig. 4 (d-f) for the MI models of the authors' code as published
+  paper_style/mi_scratch_lrbatch_<protocol>.{pdf,png}  the same panels for the MI models of the authors' code as published
   ours_vs_paper/overview_mi_lrepoch_vs_lrbatch.{pdf,png}  per-epoch (solid) vs per-batch (dash-dot) MI models
   relative_accuracy_mi_lrbatch.csv
   paper_style/domain_comparison_<protocol>.{pdf,png}  our CV curve of Fig. 5 (mean +- 1 sigma over our datasets)
@@ -169,11 +169,17 @@ def y_range(curves):
     return lo, hi
 
 
+def mi_fig(protocol):
+    """Paper panel for MI: Fig. 4 and Fig. 13 have CV in row a-c and MI in row d-f."""
+    fig = PROTOCOLS[protocol]["fig"]
+    return fig[:-1] + {"a": "d", "b": "e", "c": "f"}[fig[-1]]
+
+
 def mi_comparison(df, paper, datasets, out_dir):
-    """MI: ours (solid) vs the paper's digitized Fig. 4 (d-f) (dashed), for the MI datasets we trained."""
+    """MI: ours (solid) vs the paper's digitized Fig. 4 (d-f) and Fig. 13 (d-f) (dashed), for the MI datasets we trained."""
     rows = []
-    fig_all, axes = plt.subplots(1, 3, figsize=(16, 4.8))
-    for ax_all, protocol in zip(axes, DOMAIN_PROTOCOLS):
+    fig_all, axes = plt.subplots(2, 3, figsize=(16, 9.5))
+    for ax_all, protocol in zip(axes.flat, PROTOCOLS):
         spec = PROTOCOLS[protocol]
         curves = [ours_curve(df, ds, protocol) for ds in datasets] + [paper_curve(paper, ds, protocol) for ds in datasets]
         ylim = y_range(curves)
@@ -182,7 +188,7 @@ def mi_comparison(df, paper, datasets, out_dir):
         save(fig, os.path.join(out_dir, f"mi_{protocol}"))
         comparison_panel(ax_all, df, paper, datasets, protocol, fontsize=10, labelsize=11,
                          legend=protocol == "resize_patch_shuffle", ylim=ylim)
-        ax_all.set_title(f"Fig. 4{'def'[DOMAIN_PROTOCOLS.index(protocol)]}: {protocol.replace('resize_', '')} (MI){METRIC_TAG()}", fontsize=12)
+        ax_all.set_title(f"{mi_fig(protocol)}: {protocol.replace('resize_', '')} (MI){METRIC_TAG()}", fontsize=12)
         for ds in datasets:
             o, p = ours_curve(df, ds, protocol), paper_curve(paper, ds, protocol)
             for lvl, (x, yo) in enumerate(zip(spec["x"], o)):
@@ -198,10 +204,10 @@ def mi_comparison(df, paper, datasets, out_dir):
 
 
 def mi_panels(df, datasets, out_dir, prefix="mi_scratch_", label="from scratch", ls="-"):
-    """Our version of Fig. 4 (d-f): MI models trained from scratch, shape / texture / colour suppression.
+    """Our version of Fig. 4 (d-f) and Fig. 13 (d-f): MI models trained from scratch, shape / texture / colour suppression.
     The y range is the paper's [0, 1.05] unless a value lies outside it (relative accuracy can leave [0, 1] when the
     clean accuracy is close to chance); then it is widened and a dotted line marks 0 and 1."""
-    for protocol in DOMAIN_PROTOCOLS:
+    for protocol in PROTOCOLS:
         spec = PROTOCOLS[protocol]
         curves = {ds: ours_curve(df, ds, protocol) for ds in datasets}
         lo, hi = y_range(curves.values())
@@ -217,10 +223,10 @@ def mi_panels(df, datasets, out_dir, prefix="mi_scratch_", label="from scratch",
 
 
 def mi_version_overlay(df_epoch, df_batch, datasets, out_dir):
-    """MI: per-epoch models (solid) vs the authors' code as published, per-batch StepLR (dash-dot), 1x3 figure.
+    """MI: per-epoch models (solid) vs the authors' code as published, per-batch StepLR (dash-dot), 2x3 figure.
     The per-batch models are close to chance on DermaMNIST and RetinaMNIST, so their relative accuracy is unstable."""
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
-    for ax, protocol in zip(axes, DOMAIN_PROTOCOLS):
+    fig, axes = plt.subplots(2, 3, figsize=(16, 9.5))
+    for ax, protocol in zip(axes.flat, PROTOCOLS):
         spec = PROTOCOLS[protocol]
         ce = {ds: ours_curve(df_epoch, ds, protocol) for ds in datasets}
         cb = {ds: ours_curve(df_batch, ds, protocol) for ds in datasets}
@@ -232,7 +238,7 @@ def mi_version_overlay(df_epoch, df_batch, datasets, out_dir):
         if (lo, hi) != (0.0, 1.05):
             for yv in (0, 1):
                 ax.axhline(yv, color="black", lw=0.8, ls=":")
-        ax.set_title(f"{protocol.replace('resize_', '')} (MI): per-epoch vs per-batch LR step{METRIC_TAG()}", fontsize=12)
+        ax.set_title(f"{protocol.replace('resize_', '')} (MI): per-epoch vs per-batch{METRIC_TAG()}", fontsize=11)
         if protocol == "resize_patch_shuffle":
             handles = [Line2D([], [], color=MI_COLORS[ds], marker="o", label=ds) for ds in datasets] + [
                 Line2D([], [], color="black", marker="o", label="per-epoch LR step (ours)"),
@@ -319,7 +325,7 @@ def main():
     ap.add_argument("--runs", default=os.path.join(here, "..", "..", "track_a_runs"))
     ap.add_argument("--paper", default=os.path.join(here, "paper_values_digitized.csv"))
     ap.add_argument("--domains", nargs="+", choices=["cv", "mi"], default=["cv", "mi"],
-                    help="which figures to (re)write: cv = Fig. 4 a-c, Fig. 13, Fig. 5 and ours-vs-paper; mi = Fig. 4 d-f")
+                    help="which figures to (re)write: cv = Fig. 4 a-c, Fig. 13, Fig. 5 and ours-vs-paper; mi = Fig. 4 d-f and Fig. 13 d-f")
     ap.add_argument("--exclude", nargs="*", default=["lrbatch"],
                     help="skip run folders whose name contains any of these (default: lrbatch = MI models trained with "
                          "the authors' per-batch scheduler stepping); pass --exclude with no value to keep all")
