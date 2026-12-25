@@ -2,16 +2,23 @@
 
 The paper's figures (arXiv 2509.20234v4) are matplotlib defaults: one panel per file, tab10 colours, round markers,
 grid on, ticks/legend 12 pt, axis labels 14 pt, y = "Accuracy Fraction (vs. No Suppression)" in [0, 1.05],
-x = suppression strength with 0 = no suppression, patch grids up to 12. Their y values are chance-corrected relative
+x = suppression strength with 0 = no suppression, patch grids up to 12 (MI panels: y range widened only if a value
+falls outside [0, 1.05]). Their y values are chance-corrected relative
 accuracy (Eq. 11), which is what we compute here: (A_sup - 1/C) / (A_orig - 1/C).
 
 Inputs
   <runs>/*_eval_seed1/eval_logs/**/summary_<dataset>_resnet50.csv   (from the Kaggle eval notebooks; CV datasets only,
       run folders matching --exclude skipped, default "lrbatch"; each dataset must come from one run folder)
-  analysis/paper_values_digitized.csv   (values read from the marker positions in the paper's SVG figures)
+  analysis/paper_values_digitized.csv   (values read from the marker positions in the paper's SVG figures: CV Fig. 4 a-c
+      and Fig. 13; MI Fig. 4 d-f, all five MedMNIST datasets. MI grayscale points that sit exactly on the y=0 axis line
+      may be negative values clipped by the paper's axis range)
 
 Outputs in <runs>/figures/
   paper_style/cv_pretrained_<protocol>.{pdf,png}      our version of each panel of Fig. 4 (a-c) and Fig. 13 (a-c)
+  paper_style/mi_scratch_<protocol>.{pdf,png}         our version of Fig. 4 (d-f), MI models trained from scratch
+  ours_vs_paper/mi_<protocol>.{pdf,png}               MI: ours (solid) vs paper (dashed), our datasets only
+  ours_vs_paper/overview_mi.{pdf,png}                 the three MI protocols in one 1x3 figure
+  ours_vs_paper_mi.csv
   paper_style/domain_comparison_<protocol>.{pdf,png}  our CV curve of Fig. 5 (mean +- 1 sigma over our datasets)
   ours_vs_paper/<protocol>.{pdf,png}                  ours (solid) vs paper (dashed), same colours
   ours_vs_paper/cv_average_<protocol>.{pdf,png}       mean over the same datasets, ours vs paper
@@ -33,13 +40,20 @@ import pandas as pd
 
 plt.rcParams["font.family"] = "DejaVu Sans"                             # matplotlib default, as in the paper
 
-NUM_CLASSES = {"imagenet": 1000, "flowers102": 102, "caltech101": 101, "oxfordiiitpet": 37, "stl10": 10}
+NUM_CLASSES = {"imagenet": 1000, "flowers102": 102, "caltech101": 101, "oxfordiiitpet": 37, "stl10": 10,
+               "bloodmnist": 8, "dermamnist": 7, "retinamnist": 5}
 ORDER = ["imagenet", "caltech101", "flowers102", "oxfordiiitpet", "stl10"]  # paper's legend order
 COLORS = {"imagenet": "#2ca02c", "caltech101": "#1f77b4", "flowers102": "#ff7f0e",
           "oxfordiiitpet": "#d62728", "stl10": "#9467bd"}                 # the paper's colour for each dataset
 YLABEL = "Accuracy Fraction (vs. No Suppression)"
 # paper: "imagenet (from scratch)" = the authors' own model; ours is torchvision IMAGENET1K_V1 (no fine-tuning)
 LEGEND = {"imagenet": "imagenet (torchvision V1)"}
+MI_DATASETS = ["bloodmnist", "dermamnist", "retinamnist"]               # MedMNIST, trained from scratch (Fig. 4 d-f)
+# the paper's MI colours, read from the legend of its Fig. 4 (d-f) SVGs (tab10 in the order blood, chest, derma, path,
+# retina, so they repeat the CV colours; CV and MI are never drawn in the same panel)
+MI_COLORS = {"bloodmnist": "#1f77b4", "chestmnist": "#ff7f0e", "dermamnist": "#2ca02c", "pathmnist": "#d62728",
+             "retinamnist": "#9467bd"}
+COLORS.update(MI_COLORS)
 MAX_GRID = 12                                                             # the paper plots grids 2..12
 
 # protocol -> sort column, x positions (level 0 = no suppression), tick labels, x label, paper figure
@@ -59,9 +73,9 @@ CV_DATASETS = ["caltech101", "flowers102", "oxfordiiitpet", "stl10"]   # fine-tu
 
 def load_ours(runs, exclude):
     """Summary CSVs of all *_eval_seed1 run folders, except folders whose name contains a pattern in `exclude`
-    (default: the MI lr_step=batch models, which are kept only for the reproducibility discussion) and datasets this
-    CV script does not plot (no entry in NUM_CLASSES, e.g. the MedMNIST datasets). Each dataset must come from exactly
-    one run folder, so two versions of the same model can never be mixed in one curve."""
+    (default: the MI lr_step=batch models, which are kept only for the reproducibility discussion) and datasets
+    without a class count in NUM_CLASSES. Each dataset must come from exactly one run folder, so two versions of the
+    same model can never be mixed in one curve."""
     frames, skipped, folder_of = [], {}, {}
     for path in sorted(glob.glob(os.path.join(runs, "*_eval_seed1", "eval_logs", "**", "summary_*_resnet50.csv"), recursive=True)):
         run = os.path.relpath(path, runs).split(os.sep)[0]
@@ -69,7 +83,7 @@ def load_ours(runs, exclude):
         if any(pat in run for pat in exclude):
             skipped.setdefault(f"{run} (excluded by --exclude)", []).append(ds); continue
         if ds not in NUM_CLASSES:
-            skipped.setdefault(f"{run} (not a CV dataset)", []).append(ds); continue
+            skipped.setdefault(f"{run} (no class count)", []).append(ds); continue
         assert folder_of.setdefault(ds, run) == run, f"{ds} found in two run folders: {folder_of[ds]} and {run}"
         df = pd.read_csv(path)
         clean = df.loc[df.protocol == "resize_no_suppression", "test_accmac"]
@@ -103,9 +117,9 @@ def paper_curve(paper, ds, protocol):
     return d.rel_acc_paper.values if len(d) else None
 
 
-def paper_axes(ax, protocol, fontsize=12, labelsize=14):
+def paper_axes(ax, protocol, fontsize=12, labelsize=14, ylim=(0, 1.05)):
     spec = PROTOCOLS[protocol]
-    ax.set_ylim(0, 1.05)
+    ax.set_ylim(*ylim)
     ax.grid(True)
     if spec["ticks"]:
         ax.set_xticks(spec["x"], spec["ticks"])
@@ -133,6 +147,61 @@ def paper_style_panels(df, datasets, out_dir):
         save(fig, os.path.join(out_dir, f"cv_pretrained_{protocol}"))
 
 
+def y_range(curves):
+    """The paper's [0, 1.05], widened only as far as needed to show every value."""
+    curves = [np.asarray(c, dtype=float) for c in curves if c is not None]
+    lo = min(0.0, min(np.nanmin(c) for c in curves) - 0.05)
+    hi = max(1.05, max(np.nanmax(c) for c in curves) + 0.05)
+    return lo, hi
+
+
+def mi_comparison(df, paper, datasets, out_dir):
+    """MI: ours (solid) vs the paper's digitized Fig. 4 (d-f) (dashed), for the MI datasets we trained."""
+    rows = []
+    fig_all, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    for ax_all, protocol in zip(axes, DOMAIN_PROTOCOLS):
+        spec = PROTOCOLS[protocol]
+        curves = [ours_curve(df, ds, protocol) for ds in datasets] + [paper_curve(paper, ds, protocol) for ds in datasets]
+        ylim = y_range(curves)
+        fig, ax = plt.subplots()
+        comparison_panel(ax, df, paper, datasets, protocol, ylim=ylim)
+        save(fig, os.path.join(out_dir, f"mi_{protocol}"))
+        comparison_panel(ax_all, df, paper, datasets, protocol, fontsize=10, labelsize=11,
+                         legend=protocol == "resize_patch_shuffle", ylim=ylim)
+        ax_all.set_title(f"Fig. 4{'def'[DOMAIN_PROTOCOLS.index(protocol)]}: {protocol.replace('resize_', '')} (MI)", fontsize=12)
+        for ds in datasets:
+            o, p = ours_curve(df, ds, protocol), paper_curve(paper, ds, protocol)
+            for lvl, (x, yo) in enumerate(zip(spec["x"], o)):
+                if lvl == 0:
+                    continue
+                yp = p[lvl] if p is not None else np.nan
+                rows.append(dict(protocol=protocol, dataset=ds, level=lvl, x=x,
+                                 tick=spec["ticks"][lvl] if spec["ticks"] else x,
+                                 rel_acc_ours=round(yo, 4), rel_acc_paper=yp, diff=round(yo - yp, 4)))
+    fig_all.tight_layout()
+    save(fig_all, os.path.join(out_dir, "overview_mi"))
+    return pd.DataFrame(rows)
+
+
+def mi_panels(df, datasets, out_dir):
+    """Our version of Fig. 4 (d-f): MI models trained from scratch, shape / texture / colour suppression.
+    The y range is the paper's [0, 1.05] unless a value lies outside it (relative accuracy can leave [0, 1] when the
+    clean accuracy is close to chance); then it is widened and a dotted line marks 0 and 1."""
+    for protocol in DOMAIN_PROTOCOLS:
+        spec = PROTOCOLS[protocol]
+        curves = {ds: ours_curve(df, ds, protocol) for ds in datasets}
+        lo, hi = y_range(curves.values())
+        fig, ax = plt.subplots()
+        for ds, y in curves.items():
+            ax.plot(spec["x"], y, marker="o", color=MI_COLORS[ds], label=f"{ds} (from scratch)")
+        paper_axes(ax, protocol, ylim=(lo, hi))
+        if (lo, hi) != (0.0, 1.05):
+            for yv in (0, 1):
+                ax.axhline(yv, color="black", lw=0.8, ls=":")
+        ax.legend(fontsize=12)
+        save(fig, os.path.join(out_dir, f"mi_scratch_{protocol}"))
+
+
 def mean_sd(curves):
     a = np.vstack(curves)
     return a.mean(0), a.std(0)                                        # population SD, as in the paper's Fig. 5
@@ -150,14 +219,17 @@ def paper_style_domain(df, datasets, out_dir):
         save(fig, os.path.join(out_dir, f"domain_comparison_{protocol}"))
 
 
-def comparison_panel(ax, df, paper, datasets, protocol, fontsize=12, labelsize=14, legend=True):
+def comparison_panel(ax, df, paper, datasets, protocol, fontsize=12, labelsize=14, legend=True, ylim=(0, 1.05)):
     spec = PROTOCOLS[protocol]
     for ds in datasets:
         ax.plot(spec["x"], ours_curve(df, ds, protocol), marker="o", color=COLORS[ds])
         p = paper_curve(paper, ds, protocol)
         if p is not None:
             ax.plot(spec["x"], p, ls="--", marker="o", mfc="white", color=COLORS[ds], alpha=0.9)
-    paper_axes(ax, protocol, fontsize, labelsize)
+    paper_axes(ax, protocol, fontsize, labelsize, ylim=ylim)
+    if tuple(ylim) != (0, 1.05):
+        for yv in (0, 1):
+            ax.axhline(yv, color="black", lw=0.8, ls=":")
     if legend:
         handles = [Line2D([], [], color=COLORS[ds], marker="o", label=LEGEND.get(ds, ds)) for ds in datasets] + [
             Line2D([], [], color="black", marker="o", label="ours (Track A)"),
@@ -206,13 +278,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default=os.path.join(here, "..", "..", "track_a_runs"))
     ap.add_argument("--paper", default=os.path.join(here, "paper_values_digitized.csv"))
+    ap.add_argument("--domains", nargs="+", choices=["cv", "mi"], default=["cv", "mi"],
+                    help="which figures to (re)write: cv = Fig. 4 a-c, Fig. 13, Fig. 5 and ours-vs-paper; mi = Fig. 4 d-f")
     ap.add_argument("--exclude", nargs="*", default=["lrbatch"],
                     help="skip run folders whose name contains any of these (default: lrbatch = MI models trained with "
                          "the authors' per-batch scheduler stepping); pass --exclude with no value to keep all")
     args = ap.parse_args()
     runs = os.path.abspath(args.runs)
     df, paper = load_ours(runs, args.exclude), pd.read_csv(args.paper)
-    datasets = [d for d in ORDER if d in set(df.dataset)]
+    datasets = [d for d in ORDER if d in set(df.dataset)]                 # CV datasets (paper order)
+    mi = [d for d in MI_DATASETS if d in set(df.dataset)]
     print("results per dataset:", df.groupby("dataset").size().to_dict())
     out = os.path.join(runs, "figures")
     os.makedirs(out, exist_ok=True)
@@ -221,12 +296,20 @@ def main():
             "nlmeans_h", "gray_alpha", "test_accmac", "test_accmic", "clean_accmac", "rel_accmac", "source"]
     df[cols].sort_values(["dataset", "protocol"]).to_csv(os.path.join(out, "relative_accuracy_all.csv"), index=False)
 
-    paper_style_panels(df, datasets, os.path.join(out, "paper_style"))
-    paper_style_domain(df, datasets, os.path.join(out, "paper_style"))
-    cmp = comparison_figures(df, paper, datasets, os.path.join(out, "ours_vs_paper"))
-    cmp.to_csv(os.path.join(out, "ours_vs_paper.csv"), index=False)
-    print("mean |ours - paper| per protocol:")
-    print(cmp.groupby("protocol")["diff"].apply(lambda d: d.abs().mean()).round(3).to_string())
+    if "cv" in args.domains:
+        paper_style_panels(df, datasets, os.path.join(out, "paper_style"))
+        paper_style_domain(df, datasets, os.path.join(out, "paper_style"))
+        cmp = comparison_figures(df, paper, datasets, os.path.join(out, "ours_vs_paper"))
+        cmp.to_csv(os.path.join(out, "ours_vs_paper.csv"), index=False)
+        print("mean |ours - paper| per protocol:")
+        print(cmp.groupby("protocol")["diff"].apply(lambda d: d.abs().mean()).round(3).to_string())
+    if "mi" in args.domains and mi:
+        mi_panels(df, mi, os.path.join(out, "paper_style"))
+        cmp_mi = mi_comparison(df, paper, mi, os.path.join(out, "ours_vs_paper"))
+        cmp_mi.to_csv(os.path.join(out, "ours_vs_paper_mi.csv"), index=False)
+        print("MI mean |ours - paper| per protocol and dataset:")
+        print(cmp_mi.pivot_table(index="dataset", columns="protocol", values="diff",
+                                 aggfunc=lambda d: d.abs().mean()).round(3).to_string())
     print("wrote figures to", out)
 
 
