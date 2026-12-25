@@ -13,7 +13,7 @@ Inputs
       and Fig. 13; MI Fig. 4 d-f, all five MedMNIST datasets. MI grayscale points that sit exactly on the y=0 axis line
       may be negative values clipped by the paper's axis range)
 
-Outputs in <runs>/figures/
+Outputs in <runs>/figures/ (--metric mac, default) or <runs>/figures_micro/ (--metric mic, same file names)
   paper_style/cv_pretrained_<protocol>.{pdf,png}      our version of each panel of Fig. 4 (a-c) and Fig. 13 (a-c)
   paper_style/mi_scratch_<protocol>.{pdf,png}         our version of Fig. 4 (d-f), MI models trained from scratch
   ours_vs_paper/mi_<protocol>.{pdf,png}               MI: ours (solid) vs paper (dashed), our datasets only
@@ -28,7 +28,7 @@ Outputs in <runs>/figures/
   ours_vs_paper/overview.{pdf,png}                    all six protocols in one 2x3 figure
   relative_accuracy_all.csv, ours_vs_paper.csv
 
-Usage (from the repo folder): python analysis/plot_reliance_curves.py [--runs ../track_a_runs] [--exclude lrbatch]
+Usage (from the repo folder): python analysis/plot_reliance_curves.py [--runs ../track_a_runs] [--exclude lrbatch] [--metric mac|mic]
 """
 import argparse
 import glob
@@ -57,7 +57,11 @@ MI_DATASETS = ["bloodmnist", "dermamnist", "retinamnist"]               # MedMNI
 MI_COLORS = {"bloodmnist": "#1f77b4", "chestmnist": "#ff7f0e", "dermamnist": "#2ca02c", "pathmnist": "#d62728",
              "retinamnist": "#9467bd"}
 COLORS.update(MI_COLORS)
-MAX_GRID = 12                                                             # the paper plots grids 2..12
+MAX_GRID = 12
+# accuracy that feeds the relative accuracy: "mac" = macro (class-averaged, our default so far) or "mic" = micro
+# (overall). The paper does not say which it uses; its DermaMNIST and Caltech101 curves match micro (TRACK_A_NOTES.md).
+# For balanced test sets both are identical. Set from --metric in main().
+METRIC = "mac"                                                             # the paper plots grids 2..12
 
 # protocol -> sort column, x positions (level 0 = no suppression), tick labels, x label, paper figure
 PROTOCOLS = {
@@ -72,6 +76,11 @@ PROTOCOLS = {
 }
 DOMAIN_PROTOCOLS = ["resize_patch_shuffle", "resize_bilateral", "resize_grayscale"]   # Fig. 5 (a-c)
 CV_DATASETS = ["caltech101", "flowers102", "oxfordiiitpet", "stl10"]   # fine-tuned CV datasets: the Fig. 5 average excludes ImageNet
+
+
+def METRIC_TAG():
+    """Overview titles say which accuracy was used when it is not the default (macro)."""
+    return "" if METRIC == "mac" else ", micro acc."
 
 
 def load_ours(runs, exclude, require=None):
@@ -91,11 +100,11 @@ def load_ours(runs, exclude, require=None):
             skipped.setdefault(f"{run} (no class count)", []).append(ds); continue
         assert folder_of.setdefault(ds, run) == run, f"{ds} found in two run folders: {folder_of[ds]} and {run}"
         df = pd.read_csv(path)
-        clean = df.loc[df.protocol == "resize_no_suppression", "test_accmac"]
+        clean = df.loc[df.protocol == "resize_no_suppression", f"test_acc{METRIC}"]
         assert len(clean) == 1, f"{path}: expected one no-suppression result"
         chance = 1 / NUM_CLASSES[ds]
-        df["dataset"], df["clean_accmac"] = ds, clean.iloc[0]
-        df["rel_accmac"] = (df.test_accmac - chance) / (clean.iloc[0] - chance)
+        df["dataset"], df[f"clean_acc{METRIC}"] = ds, clean.iloc[0]
+        df[f"rel_acc{METRIC}"] = (df[f"test_acc{METRIC}"] - chance) / (clean.iloc[0] - chance)
         df["source"] = os.path.relpath(path, runs)
         frames.append(df)
     for k, v in skipped.items():
@@ -112,7 +121,7 @@ def ours_curve(df, ds, protocol):
         d = d[d.grid_size <= MAX_GRID]
     if spec["sort"]:
         d = d.sort_values(spec["sort"])
-    y = np.r_[1.0, d.rel_accmac.values]
+    y = np.r_[1.0, d[f"rel_acc{METRIC}"].values]
     assert len(y) == len(spec["x"]), f"{ds} {protocol}: {len(y)} levels, expected {len(spec['x'])}"
     return y
 
@@ -173,7 +182,7 @@ def mi_comparison(df, paper, datasets, out_dir):
         save(fig, os.path.join(out_dir, f"mi_{protocol}"))
         comparison_panel(ax_all, df, paper, datasets, protocol, fontsize=10, labelsize=11,
                          legend=protocol == "resize_patch_shuffle", ylim=ylim)
-        ax_all.set_title(f"Fig. 4{'def'[DOMAIN_PROTOCOLS.index(protocol)]}: {protocol.replace('resize_', '')} (MI)", fontsize=12)
+        ax_all.set_title(f"Fig. 4{'def'[DOMAIN_PROTOCOLS.index(protocol)]}: {protocol.replace('resize_', '')} (MI){METRIC_TAG()}", fontsize=12)
         for ds in datasets:
             o, p = ours_curve(df, ds, protocol), paper_curve(paper, ds, protocol)
             for lvl, (x, yo) in enumerate(zip(spec["x"], o)):
@@ -223,7 +232,7 @@ def mi_version_overlay(df_epoch, df_batch, datasets, out_dir):
         if (lo, hi) != (0.0, 1.05):
             for yv in (0, 1):
                 ax.axhline(yv, color="black", lw=0.8, ls=":")
-        ax.set_title(f"{protocol.replace('resize_', '')} (MI): per-epoch vs per-batch LR step", fontsize=12)
+        ax.set_title(f"{protocol.replace('resize_', '')} (MI): per-epoch vs per-batch LR step{METRIC_TAG()}", fontsize=12)
         if protocol == "resize_patch_shuffle":
             handles = [Line2D([], [], color=MI_COLORS[ds], marker="o", label=ds) for ds in datasets] + [
                 Line2D([], [], color="black", marker="o", label="per-epoch LR step (ours)"),
@@ -298,7 +307,7 @@ def comparison_figures(df, paper, datasets, out_dir):
     fig, axes = plt.subplots(2, 3, figsize=(16, 9.5))
     for ax, protocol in zip(axes.flat, PROTOCOLS):
         comparison_panel(ax, df, paper, datasets, protocol, fontsize=10, labelsize=11, legend=protocol == "resize_patch_shuffle")
-        ax.set_title(f"{PROTOCOLS[protocol]['fig']}: {protocol.replace('resize_', '')}", fontsize=12)
+        ax.set_title(f"{PROTOCOLS[protocol]['fig']}: {protocol.replace('resize_', '')}{METRIC_TAG()}", fontsize=12)
     fig.tight_layout()
     save(fig, os.path.join(out_dir, "overview"))
     return pd.DataFrame(rows)
@@ -314,17 +323,22 @@ def main():
     ap.add_argument("--exclude", nargs="*", default=["lrbatch"],
                     help="skip run folders whose name contains any of these (default: lrbatch = MI models trained with "
                          "the authors' per-batch scheduler stepping); pass --exclude with no value to keep all")
+    ap.add_argument("--metric", choices=["mac", "mic"], default="mac",
+                    help="accuracy behind the relative accuracy: mac = macro (writes figures/), mic = micro (writes "
+                         "figures_micro/, so the macro figures are never overwritten)")
     args = ap.parse_args()
+    global METRIC
+    METRIC = args.metric
     runs = os.path.abspath(args.runs)
     df, paper = load_ours(runs, args.exclude), pd.read_csv(args.paper)
     datasets = [d for d in ORDER if d in set(df.dataset)]                 # CV datasets (paper order)
     mi = [d for d in MI_DATASETS if d in set(df.dataset)]
     print("results per dataset:", df.groupby("dataset").size().to_dict())
-    out = os.path.join(runs, "figures")
+    out = os.path.join(runs, "figures" if METRIC == "mac" else "figures_micro")
     os.makedirs(out, exist_ok=True)
 
     cols = ["dataset", "protocol", "grid_size", "bilateral_d", "sigma_color", "gaussian_k", "gaussian_sigma",
-            "nlmeans_h", "gray_alpha", "test_accmac", "test_accmic", "clean_accmac", "rel_accmac", "source"]
+            "nlmeans_h", "gray_alpha", "test_accmac", "test_accmic", f"clean_acc{METRIC}", f"rel_acc{METRIC}", "source"]
     df[cols].sort_values(["dataset", "protocol"]).to_csv(os.path.join(out, "relative_accuracy_all.csv"), index=False)
 
     if "cv" in args.domains:
