@@ -5,7 +5,7 @@ No images, GPU or checkpoints are used: only the official label files are read, 
 code as data/computer_vision/*.py and data/medical_imaging/*.py. bootstrap_ci.py then checks the labels against every
 saved test accuracy, so a wrong order cannot go unnoticed.
 
-Run anywhere with internet, numpy, scipy and scikit-learn (e.g. one cell of a Kaggle CPU notebook, Internet = on).
+Run anywhere with internet, numpy, scipy, scikit-learn and medmnist (pip install medmnist; e.g. one cell of a Kaggle CPU notebook, Internet = on).
 STL10 is streamed from a 2.6 GB archive but not stored. A dataset that fails is reported and can be retried alone:
     python export_test_labels.py [--datasets stl10 ...] [--out test_labels.npz]     (existing entries are kept)
 """
@@ -22,7 +22,7 @@ import numpy as np
 VGG = "https://www.robots.ox.ac.uk/~vgg/data"
 CALTECH = "https://data.caltech.edu/records/mzrjq-6wc02/files/caltech-101.zip?download=1"     # as in the *_multi notebooks
 STL10 = "http://ai.stanford.edu/~acoates/stl10/stl10_binary.tar.gz"                           # as in torchvision
-MEDMNIST = "https://zenodo.org/records/10519652/files/{}.npz?download=1"                      # 28 px files: same labels
+MEDMNIST = {"bloodmnist": "BloodMNIST", "dermamnist": "DermaMNIST", "retinamnist": "RetinaMNIST"}
 EXPECTED_N = {"flowers102": 6149, "oxfordiiitpet": 3669, "stl10": 8000, "caltech101": 1302,
               "bloodmnist": 3421, "dermamnist": 2005, "retinamnist": 400}
 
@@ -71,7 +71,9 @@ def caltech101():
 
 
 def medmnist(name):
-    return np.load(fetch(MEDMNIST.format(name)))["test_labels"][:, 0].astype(int)
+    import medmnist as mm                          # its own downloader: Zenodo answers 403 to this script's requests
+    with tempfile.TemporaryDirectory() as tmp:     # 28 px files: same test images and labels as the 224 px ones
+        return getattr(mm, MEDMNIST[name])(split="test", download=True, root=tmp, size=28).labels[:, 0].astype(int)
 
 
 def main():
